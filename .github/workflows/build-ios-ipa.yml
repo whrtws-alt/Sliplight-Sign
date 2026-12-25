@@ -35,7 +35,7 @@ jobs:
     name: Build unsigned IPA
     # macos-15 自带 Xcode 16.x（满足工程的 IPHONEOS_DEPLOYMENT_TARGET=16.0）。
     # 若提示镜像不可用，把这里改成 macos-14 再重跑。
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 120
     steps:
       - name: Checkout
