@@ -1,0 +1,141 @@
+name: Build iOS IPA (unsigned)
+
+# 用途：在 GitHub 托管的 macOS 机器上，把 Unity 导出的 Xcode 工程（zip）编译成
+# 未签名 IPA；下载后传到 iPhone，用「全能签」等自签工具选择证书签名安装。
+# 全程不需要 Apple 证书，也不需要配置任何 Secret。
+#
+# 触发：Actions -> Build iOS IPA (unsigned) -> Run workflow -> 填 xcode_zip_url -> Run。
+# xcode_zip_url 填 Builds/iOS 的 zip 直链，例如：
+#   https://github.com/<你的账号>/<仓库>/releases/download/<tag>/Sliplight-1.0.0-xcode.zip
+#   （或 https://github.com/<你的账号>/<仓库>/releases/latest/download/Sliplight-1.0.0-xcode.zip）
+# 如果 zip 放在私有仓库的 Release 附件里，需在 Settings -> Secrets and variables -> Actions
+# 新建 XCODE_ZIP_TOKEN（仓库读权限的 token），不要直接把 token 填进输入框（会写进运行日志）。
+#
+# 产物：artifact「Sliplight-unsigned-ipa」内含
+#   Sliplight-1.0.0+1-unsigned.ipa 与同名 .sha256，保留 14 天。
+#   GitHub 下载 artifact 时会再包一层 zip，解压一次即得 .ipa。
+
+on:
+  workflow_dispatch:
+    inputs:
+      xcode_zip_url:
+        description: 'Xcode 工程 zip 直链（GitHub Release 附件地址）'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-ipa-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-ipa:
+    name: Build unsigned IPA
+    # macos-15 自带 Xcode 16.x（满足工程的 IPHONEOS_DEPLOYMENT_TARGET=16.0）。
+    # 若提示镜像不可用，把这里改成 macos-14 再重跑。
+    runs-on: macos-15
+    timeout-minutes: 120
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check macOS toolchain and script syntax
+        run: |
+          set -euo pipefail
+          sw_vers
+          xcodebuild -version
+          bash -n tools/ios/build_ipa.sh
+          echo "tools/ios/build_ipa.sh syntax OK"
+
+      - name: Download and unpack Xcode project zip
+        env:
+          XCODE_ZIP_URL: ${{ inputs.xcode_zip_url }}
+          XCODE_ZIP_TOKEN: ${{ secrets.XCODE_ZIP_TOKEN }}
+        run: |
+          set -euo pipefail
+          zip_file="$RUNNER_TEMP/xcode-project.zip"
+          echo "Downloading Xcode project zip ..."
+          if [ -n "${XCODE_ZIP_TOKEN:-}" ]; then
+            curl -fL --retry 3 --retry-delay 5 \
+              -H "Authorization: Bearer ${XCODE_ZIP_TOKEN}" \
+              -H "Accept: application/octet-stream" \
+              "$XCODE_ZIP_URL" -o "$zip_file"
+          else
+            curl -fL --retry 3 --retry-delay 5 "$XCODE_ZIP_URL" -o "$zip_file"
+          fi
+          ls -la "$zip_file"
+
+          unzip_dir="$RUNNER_TEMP/xcode-unzip"
+          rm -rf "$unzip_dir"
+          mkdir -p "$unzip_dir"
+          unzip -q "$zip_file" -d "$unzip_dir"
+
+          # 自动探测 Unity-iPhone.xcodeproj 所在目录（zip 顶层可能是 iOS/，也可能直接是工程内容）
+          proj_dir="$(find "$unzip_dir" -maxdepth 4 -type d -name 'Unity-iPhone.xcodeproj' -not -path '*__MACOSX*' | head -n 1)"
+          if [ -z "$proj_dir" ]; then
+            echo "::error::zip 里找不到 Unity-iPhone.xcodeproj，请确认上传的是 Sliplight-1.0.0-xcode.zip。zip 内前 40 项："
+            find "$unzip_dir" -maxdepth 3 -mindepth 1 | head -n 40
+            exit 1
+          fi
+          echo "Found xcodeproj at: $proj_dir"
+          ios_dir="$(dirname "$proj_dir")"
+          rm -rf Builds/iOS
+          mkdir -p Builds
+          mv "$ios_dir" Builds/iOS
+          rm -rf "$unzip_dir"
+          test -f Builds/iOS/Unity-iPhone.xcodeproj/project.pbxproj
+          du -sh Builds/iOS
+
+      - name: Verify project and print Info.plist summary
+        run: |
+          set -euo pipefail
+          test -f Builds/iOS/Unity-iPhone.xcodeproj/project.pbxproj
+          echo "--- Info.plist summary ---"
+          /usr/libexec/PlistBuddy -c "Print :CFBundleDisplayName" Builds/iOS/Info.plist || true
+          /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" Builds/iOS/Info.plist || true
+          /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" Builds/iOS/Info.plist || true
+          /usr/libexec/PlistBuddy -c "Print :CFBundleVersion" Builds/iOS/Info.plist || true
+
+      - name: Build unsigned IPA
+        env:
+          MODE: unsigned
+          OUT_DIR: dist
+        run: |
+          set -euo pipefail
+          bash tools/ios/build_ipa.sh
+
+      - name: Write run summary
+        if: always()
+        run: |
+          {
+            echo "## iOS IPA build (unsigned)"
+            echo ""
+            echo "- runner: \`macos-15\`"
+            echo ""
+            if [ -d dist ]; then
+              echo '```'
+              ls -la dist || true
+              for f in dist/*.sha256; do
+                [ -f "$f" ] || continue
+                echo "--- $f"
+                cat "$f"
+              done
+              echo '```'
+            else
+              echo "No dist/ directory was produced (build failed before packaging)."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: Sliplight-unsigned-ipa
+          path: |
+            dist/*.ipa
+            dist/*.sha256
+          if-no-files-found: error
+          retention-days: 14
