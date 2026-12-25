@@ -175,6 +175,25 @@ XCODE_PROJECT_PATH="${PROJECT_DIR}/$(basename "${XCODE_PROJECT_PATH}")"
 SRC_INFO_PLIST="${PROJECT_DIR}/Info.plist"
 [[ -f "${SRC_INFO_PLIST}" ]] || die "Info.plist not found at '${SRC_INFO_PLIST}' (expected next to the .xcodeproj)."
 
+# Unity exported on Windows writes Info.plist with a UTF-8 BOM and CRLF line endings.
+# PlistBuddy tolerates that, but Xcode's builtin-infoPlistUtility does not:
+#   error: unable to read property list from file: .../Info.plist
+#   (SWBUtil.PropertyListConversionError error 2)
+# -> strip BOM + CRLF in place before anything reads the plist.
+normalize_plist() {
+  local file="$1" tmp="${WORK_DIR}/Info.plist.normalized"
+  perl -0777 -pe 's/^\xEF\xBB\xBF//; s/\r\n/\n/g' "${file}" > "${tmp}"
+  if ! cmp -s "${file}" "${tmp}"; then
+    cp "${tmp}" "${file}"
+    log "normalized BOM/CRLF in ${file}"
+  fi
+  rm -f "${tmp}"
+  if command -v plutil >/dev/null 2>&1; then
+    plutil -lint "${file}" >/dev/null || die "Info.plist is not a valid property list after normalization: ${file}"
+  fi
+}
+normalize_plist "${SRC_INFO_PLIST}"
+
 log "repo root:      ${REPO_ROOT}"
 log "xcode project:  ${XCODE_PROJECT_PATH}"
 log "scheme:         ${SCHEME}"
