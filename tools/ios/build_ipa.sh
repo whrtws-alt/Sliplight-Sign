@@ -175,14 +175,16 @@ XCODE_PROJECT_PATH="${PROJECT_DIR}/$(basename "${XCODE_PROJECT_PATH}")"
 SRC_INFO_PLIST="${PROJECT_DIR}/Info.plist"
 [[ -f "${SRC_INFO_PLIST}" ]] || die "Info.plist not found at '${SRC_INFO_PLIST}' (expected next to the .xcodeproj)."
 
-# Unity exported on Windows writes Info.plist with a UTF-8 BOM and CRLF line endings.
-# PlistBuddy tolerates that, but Xcode's builtin-infoPlistUtility does not:
-#   error: unable to read property list from file: .../Info.plist
-#   (SWBUtil.PropertyListConversionError error 2)
-# -> strip BOM + CRLF in place before anything reads the plist.
+# Unity exported on Windows writes a broken Info.plist: UTF-8 BOM, CRLF line endings and an
+# empty internal DTD subset in the DOCTYPE ("...PropertyList-1.0.dtd"[]>", illegal in XML).
+# Python/plistlib may tolerate it but Apple's CFPropertyList / PlistBuddy / Xcode do not:
+#   PlistBuddy: Encountered unexpected character [ on line 2 while parsing DTD
+#   xcodebuild: error: unable to read property list from file: .../Info.plist
+#               (SWBUtil.PropertyListConversionError error 2)
+# -> normalize the plist in place before anything reads it.
 normalize_plist() {
   local file="$1" tmp="${WORK_DIR}/Info.plist.normalized"
-  perl -0777 -pe 's/^\xEF\xBB\xBF//; s/\r\n/\n/g' "${file}" > "${tmp}"
+  perl -0777 -pe 's/^\xEF\xBB\xBF//; s/\r\n/\n/g; s/(<!DOCTYPE\s+plist[^>]*?)\[\]>/$1>/s' "${file}" > "${tmp}"
   if ! cmp -s "${file}" "${tmp}"; then
     cp "${tmp}" "${file}"
     log "normalized BOM/CRLF in ${file}"
