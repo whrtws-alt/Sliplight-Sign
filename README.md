@@ -1,79 +1,35 @@
 # Sliplight-Sign — 追光弯道 1.0.0 云端出未签名 IPA（给手机「全能签」签名用）
 
-这个小仓库只干一件事：**用 GitHub 的 macOS 机器把已导出的 Xcode 工程编译成未签名 IPA**。
-不需要 Apple 证书、不需要 Secret、不需要在仓库里放 Unity 工程。拿到 IPA 后传到 iPhone，用「全能签」选证书签名安装。
+这个小仓库用于 **通过 GitHub 托管 macOS runner 将 Unity 导出的 Xcode 工程编译成未签名 IPA**，并自动将 `.ipa` 与 `.sha256` 附件回传至 GitHub Release 与 Actions Artifact，供 iPhone 使用「全能签」等自签工具选择证书签名安装。
 
-## 仓库里有什么
+## 最新版本：`1.0.0 (2)`（含 P0 + P1 + P2 全面优化）
+
+- **P0 硬伤清零**：车身缩放与圆角偏航投影碰撞体对齐、6 条分叉口无缝路桥衔接、深色半透明熏黑车窗、高分辨率抗锯齿 HUD/圆弧与零重叠手势区。
+- **P1 画面与手感拉升**：自研 URP `Sliplight/WetRoad` 湿滑反光路面（纵向霓虹倒影、落日高光、程序化水洼与雨滴波纹）、分赛道 `SplitToning` 电影调色与喷气色差、超跑巡航极速（260+ km/h）、完美起步 / 出弯小喷 / 尾流加速、漂移胎印、车底反光池与速度线。
+- **P2 声景、车库与渲染合批**：车库与三条赛道主题合成器 BGM、隧道/冰洞动态混响、霓虹雨港雨声与尾流风噪、暗调三点布光摄影棚转台与拖拽赏车、集中式分片远距裁剪与全赛道不透明材质 GPU Instancing。
+
+### 直接下载未签名 IPA（`v1.0.0+2-xcode`）
+
+- Release 页面：https://github.com/whrtws-alt/Sliplight-Sign/releases/tag/v1.0.0+2-xcode
+- 未签名 IPA 直链：https://github.com/whrtws-alt/Sliplight-Sign/releases/download/v1.0.0+2-xcode/Sliplight-1.0.0+2-unsigned.ipa
+- SHA-256 校验文件：https://github.com/whrtws-alt/Sliplight-Sign/releases/download/v1.0.0+2-xcode/Sliplight-1.0.0+2-unsigned.ipa.sha256
+
+> 历史首个跑通版本：`v1.0.0-xcode`（`1.0.0+1`，run `51712861306`，`macos-15-intel`）。
+
+## 仓库结构
 
 | 文件 | 作用 |
 |---|---|
-| `.github/workflows/build-ios-ipa.yml` | 云端流程：下载 Xcode 工程 zip → `xcodebuild` 编译（关闭签名）→ 打包 IPA → 上传 artifact |
-| `tools/ios/build_ipa.sh` | 构建脚本（由 workflow 调用，一般不用动） |
-| `README.md` | 本说明 |
+| `.github/workflows/build-ios-ipa.yml` | 云端流程：下载 Xcode 工程 zip → `xcodebuild` 编译（关闭签名）→ 打包 IPA → 自动附加至 Release 与 Artifact |
+| `tools/ios/build_ipa.sh` | 构建脚本（内置 `normalize_plist` 自动清理 Windows 导出的 BOM/CRLF/`[]>` 并执行 `plutil -lint` 校验） |
+| `README.md` | 使用与版本说明 |
 
-## 要上传的 Xcode 工程 zip 在哪
+## 手机安装步骤（全能签）
 
-在你电脑上：`Desktop/PPKDC/Sliplight.Unity/dist/Sliplight-1.0.0-xcode.zip`
-- 大小 369,905,742 字节（约 352 MB），sha256 `8b88f2810657860aabb97b9a308cb6d0a043c79943a4aed068cf80c9d41fd967`
-- 不要解压它，Release 附件直接传这个 zip。
+1. 在 iPhone Safari 打开上方未签名 IPA 直链（或将本地 `Sliplight-1.0.0+2-unsigned.ipa` 传至手机）。
+2. 用「全能签」导入该 `.ipa` → 选择你的证书签名 → 安装并在系统设置中信任证书。
 
----
+## 版本与包体信息
 
-## 操作步骤（全程在浏览器里，约 10 分钟 + 云端编译 10~25 分钟）
-
-### 1. 新建 GitHub 仓库
-GitHub 右上角 `+` → New repository → 名字如 `Sliplight-Sign` → 选 **Public**（公开仓库的 macOS Actions 分钟数免费；选 Private 也可以，但会消耗每月 2000 分钟里的 10 倍计费，首次编译约 150~250 分钟额度）。
-不用勾选 README / .gitignore / license。
-
-### 2. 把本文件夹里的两个目录传上去
-打开新建好的仓库页面 → `Add file` → `Upload files` → 把本文件夹里的 **`.github`** 和 **`tools`** 两个目录一起拖进去（Windows 资源管理器里能看到 `.github` 文件夹；若被隐藏，在查看里勾选「隐藏的项目」）→ 下方 `Commit changes`。
-
-> 如果拖拽后目录结构没保留（文件跑到根目录了）：改用 `Add file` → `Create new file`，文件名框里直接输入带斜杠的路径
-> `.github/workflows/build-ios-ipa.yml`，把本文件夹同名文件的内容整段粘贴进去，Commit；再同样新建 `tools/ios/build_ipa.sh` 粘贴内容。
-> （`build_ipa.sh` 是纯文本，用记事本打开复制即可。）
-
-### 3. 把 Xcode 工程 zip 传成 Release 附件，拿到直链
-仓库页面右侧 `Releases` → `Create a new release`：
-- Tag：填 `v1.0.0-xcode`，点 `Create new tag`
-- Title：随便写，如 `Xcode project 1.0.0`
-- 把 `Sliplight-1.0.0-xcode.zip` 拖到附件区，等 352 MB 传完
-- 点 `Publish release`
-
-发布后附件链接就是：
-```
-https://github.com/<你的账号>/Sliplight-Sign/releases/download/v1.0.0-xcode/Sliplight-1.0.0-xcode.zip
-```
-
-### 4. 触发云端构建
-仓库顶部 `Actions` → 左侧 `Build iOS IPA (unsigned)` → 右侧 `Run workflow`：
-- 输入框 `Xcode 工程 zip 直链` 填上一步的链接
-- 点绿色 `Run workflow`
-
-等任务变绿（约 10~25 分钟，首次会下载解压 352 MB → 1.3 GB 工程再编译）。
-
-### 5. 下载产物
-点进这次运行 → 页面底部 `Artifacts` → 下载 `Sliplight-unsigned-ipa`（浏览器得到的是 zip）→ 解压得到：
-```
-Sliplight-1.0.0+1-unsigned.ipa
-Sliplight-1.0.0+1-unsigned.ipa.sha256
-```
-（Artifacts 保留 14 天，过期就重新跑一次。）
-
-### 6. 传到手机用全能签签名安装
-把 `.ipa` 通过微信「文件传输助手」/ QQ / 数据线 / iCloud 传到 iPhone → 用「全能签」打开该 IPA → 选证书签名 → 安装（按全能签提示信任证书）。
-这一步无需重新打包，IPA 本身已经包含 4 份随包许可文本（`Payload/Sliplight.app/Data/Raw/Licenses/`）。
-
----
-
-## 常见问题
-
-- **Actions 里找不到 Build iOS IPA (unsigned)**：确认 `.github/workflows/build-ios-ipa.yml` 路径没放错（必须在仓库根的 `.github/workflows/` 下）。
-- **下载 zip 那步失败**：直链必须是「点开直接下载文件」的地址（`releases/download/...` 或 `releases/latest/download/...`），不要填预览页面地址；仓库是 Private 时需在 Settings → Secrets and variables → Actions 加 `XCODE_ZIP_TOKEN`。
-- **编译失败（红色 ✗）**：点开失败步骤把红色报错那几十行复制回来，脚本/工程可按日志修（首次编译可能遇到 `SliplightHaptics.mm` 等报错，属预期，不要在上传材料里删东西）。
-- **`runs-on: macos-15` 报镜像不可用**：编辑 workflow 把 `macos-15` 改成 `macos-14` 再跑。
-- **产物文件名**：`Sliplight-1.0.0+1-unsigned.ipa`（1.0.0 = 版本，1 = build 号），是**未签名**包，直接装不了，必须经全能签签名。
-
-## 版本信息（写死在导出工程里，无需改）
-- 显示名：追光弯道　Bundle ID：`com.sliplight.racing`　版本：1.0.0 (1)
-- 仅 iPhone、仅竖屏、iOS 16.0+、arm64 + Metal
-- 120 / 180 / 1024 图标已随工程（`Images.xcassets/AppIcon.appiconset`）
+- 显示名：**追光弯道**　Bundle ID：`com.sliplight.racing`　版本：`1.0.0 (2)`
+- 仅 iPhone、仅竖屏、iOS 16.0+、arm64 + Metal、随包 4 份开源许可文本（`Payload/Sliplight.app/Data/Raw/Licenses/`）

@@ -4,16 +4,11 @@ name: Build iOS IPA (unsigned)
 # 未签名 IPA；下载后传到 iPhone，用「全能签」等自签工具选择证书签名安装。
 # 全程不需要 Apple 证书，也不需要配置任何 Secret。
 #
-# 触发：Actions -> Build iOS IPA (unsigned) -> Run workflow -> 填 xcode_zip_url -> Run。
+# 触发：Actions -> Build iOS IPA (unsigned) -> Run workflow -> 填 xcode_zip_url（可选填 release_tag）-> Run。
 # xcode_zip_url 填 Builds/iOS 的 zip 直链，例如：
-#   https://github.com/<你的账号>/<仓库>/releases/download/<tag>/Sliplight-1.0.0-xcode.zip
-#   （或 https://github.com/<你的账号>/<仓库>/releases/latest/download/Sliplight-1.0.0-xcode.zip）
-# 如果 zip 放在私有仓库的 Release 附件里，需在 Settings -> Secrets and variables -> Actions
-# 新建 XCODE_ZIP_TOKEN（仓库读权限的 token），不要直接把 token 填进输入框（会写进运行日志）。
-#
-# 产物：artifact「Sliplight-unsigned-ipa」内含
-#   Sliplight-1.0.0+1-unsigned.ipa 与同名 .sha256，保留 14 天。
-#   GitHub 下载 artifact 时会再包一层 zip，解压一次即得 .ipa。
+#   https://github.com/whrtws-alt/Sliplight-Sign/releases/download/v1.0.0+2-xcode/Sliplight-1.0.0+2-xcode.zip
+# 若同时填写 release_tag（如 v1.0.0+2-xcode），构建完成后会自动把未签名 .ipa 和 .sha256
+# 上传到该 GitHub Release 附件，提供永久直链供 iPhone / 全能签直接下载安装。
 
 on:
   workflow_dispatch:
@@ -22,9 +17,14 @@ on:
         description: 'Xcode 工程 zip 直链（GitHub Release 附件地址）'
         required: true
         type: string
+      release_tag:
+        description: '可选：构建成功后将未签名 IPA 自动附加到此 Release Tag（如 v1.0.0+2-xcode）'
+        required: false
+        type: string
+        default: ''
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: ios-ipa-${{ github.ref }}
@@ -33,8 +33,7 @@ concurrency:
 jobs:
   build-ipa:
     name: Build unsigned IPA
-    # macos-15 自带 Xcode 16.x（满足工程的 IPHONEOS_DEPLOYMENT_TARGET=16.0）。
-    # 若提示镜像不可用，把这里改成 macos-14 再重跑。
+    # macos-15-intel 自带 Xcode 16.x（满足 IPHONEOS_DEPLOYMENT_TARGET=16.0），且比 arm64 池更稳定不排队。
     runs-on: macos-15-intel
     timeout-minutes: 120
     steps:
@@ -77,7 +76,7 @@ jobs:
           # 自动探测 Unity-iPhone.xcodeproj 所在目录（zip 顶层可能是 iOS/，也可能直接是工程内容）
           proj_dir="$(find "$unzip_dir" -maxdepth 4 -type d -name 'Unity-iPhone.xcodeproj' -not -path '*__MACOSX*' | head -n 1)"
           if [ -z "$proj_dir" ]; then
-            echo "::error::zip 里找不到 Unity-iPhone.xcodeproj，请确认上传的是 Sliplight-1.0.0-xcode.zip。zip 内前 40 项："
+            echo "::error::zip 里找不到 Unity-iPhone.xcodeproj，请确认上传的是 Sliplight-*-xcode.zip。zip 内前 40 项："
             find "$unzip_dir" -maxdepth 3 -mindepth 1 | head -n 40
             exit 1
           fi
@@ -108,13 +107,26 @@ jobs:
           set -euo pipefail
           bash tools/ios/build_ipa.sh
 
+      - name: Attach unsigned IPA to GitHub Release
+        if: ${{ inputs.release_tag != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          gh release upload "$RELEASE_TAG" dist/*.ipa dist/*.sha256 --clobber
+          echo "Uploaded unsigned IPA and SHA-256 to Release $RELEASE_TAG"
+
       - name: Write run summary
         if: always()
         run: |
           {
             echo "## iOS IPA build (unsigned)"
             echo ""
-            echo "- runner: \`macos-15\`"
+            echo "- runner: \`macos-15-intel\`"
+            if [ -n "${{ inputs.release_tag }}" ]; then
+              echo "- release: \`${{ inputs.release_tag }}\`"
+            fi
             echo ""
             if [ -d dist ]; then
               echo '```'
