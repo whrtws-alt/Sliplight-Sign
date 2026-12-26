@@ -26,10 +26,10 @@
 
 ## 手机安装步骤（全能签）
 
-1. 在 iPhone Safari 打开上方未签名 IPA 直链（或将本地 `Sliplight-1.0.0+2-unsigned.ipa` 传至手机）。
+1. 在 iPhone Safari 打开上方未签名 IPA 直链（或将本地 `Sliplight-1.0.0+3-unsigned.ipa` 传至手机）。
 2. 用「全能签」导入该 `.ipa` → 选择你的证书签名 → 安装并在系统设置中信任证书。
 
 ## 版本与包体信息
 
-- 显示名：**追光弯道**　Bundle ID：`com.sliplight.racing`　版本：`1.0.0 (2)`
+- 显示名：**追光弯道**　Bundle ID：`com.sliplight.racing`　版本：`1.0.0 (3)`
 - 仅 iPhone、仅竖屏、iOS 16.0+、arm64 + Metal、随包 4 份开源许可文本（`Payload/Sliplight.app/Data/Raw/Licenses/`）
