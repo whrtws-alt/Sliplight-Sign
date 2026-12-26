@@ -56,15 +56,55 @@ jobs:
           XCODE_ZIP_TOKEN: ${{ secrets.XCODE_ZIP_TOKEN }}
         run: |
           set -euo pipefail
+          download_url() {
+            local url="$1" dest="$2"
+            if [ -n "${XCODE_ZIP_TOKEN:-}" ]; then
+              curl -fL --retry 3 --retry-delay 5 \
+                -H "Authorization: Bearer ${XCODE_ZIP_TOKEN}" \
+                -H "Accept: application/octet-stream" \
+                "$url" -o "$dest"
+            else
+              curl -fL --retry 3 --retry-delay 5 "$url" -o "$dest"
+            fi
+          }
+
           zip_file="$RUNNER_TEMP/xcode-project.zip"
-          echo "Downloading Xcode project zip ..."
-          if [ -n "${XCODE_ZIP_TOKEN:-}" ]; then
-            curl -fL --retry 3 --retry-delay 5 \
-              -H "Authorization: Bearer ${XCODE_ZIP_TOKEN}" \
-              -H "Accept: application/octet-stream" \
-              "$XCODE_ZIP_URL" -o "$zip_file"
+          rm -f "$zip_file"
+          if [[ "$XCODE_ZIP_URL" == *.parts.txt ]]; then
+            echo "Downloading multi-part manifest ..."
+            manifest="$RUNNER_TEMP/parts.txt"
+            download_url "$XCODE_ZIP_URL" "$manifest"
+            parts_dir="$RUNNER_TEMP/xcode-parts"
+            rm -rf "$parts_dir"
+            mkdir -p "$parts_dir"
+            expected_sha=""
+            idx=0
+            while IFS= read -r line || [ -n "$line" ]; do
+              line="${line%$'\r'}"
+              [ -z "$line" ] && continue
+              if [[ "$line" == sha256=* ]]; then
+                expected_sha="${line#sha256=}"
+                continue
+              fi
+              part_file="$(printf '%s/part-%03d' "$parts_dir" "$idx")"
+              echo "Downloading part $idx ..."
+              download_url "$line" "$part_file"
+              idx=$((idx + 1))
+            done < "$manifest"
+            echo "Concatenating $idx parts into $zip_file ..."
+            cat "$parts_dir"/part-* > "$zip_file"
+            rm -rf "$parts_dir"
+            if [ -n "$expected_sha" ]; then
+              actual_sha="$(shasum -a 256 "$zip_file" | awk '{print $1}')"
+              echo "Reassembled zip sha256: $actual_sha"
+              if [ "$actual_sha" != "$expected_sha" ]; then
+                echo "::error::SHA-256 mismatch after reassembly (expected $expected_sha, got $actual_sha)"
+                exit 1
+              fi
+            fi
           else
-            curl -fL --retry 3 --retry-delay 5 "$XCODE_ZIP_URL" -o "$zip_file"
+            echo "Downloading Xcode project zip ..."
+            download_url "$XCODE_ZIP_URL" "$zip_file"
           fi
           ls -la "$zip_file"
 
